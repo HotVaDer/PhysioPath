@@ -53,14 +53,20 @@ describe("conversation", () => {
 });
 
 describe("runAssistant", () => {
-  it("returns Claude's sentence with low effort, a cap on rounds and the fallback", async () => {
+  it("returns Claude's sentence, from Haiku with low effort and a cap on rounds", async () => {
     sdk.toolRunner.mockResolvedValue({ stop_reason: "end_turn", content: [text("Βρήκα"), text("δύο.")] });
     const reply = await runAssistant(supabase, "Ποιοι έχουν πόνο;");
     expect(reply).toMatchObject({ say: "Βρήκα δύο.", cards: [], choices: [], navigate: null });
     const params = sdk.toolRunner.mock.calls[0][0];
+    expect(params.model).toBe("claude-haiku-5-5");
     expect(params.output_config.effort).toBe("low");
     expect(params.max_iterations).toBeGreaterThan(1);
-    expect(params.fallbacks).toBe("default");
+    expect(params.fallbacks).toBeUndefined(); // Haiku has no server-side fallback
+  });
+
+  it("a refusal gets a plain sentence", async () => {
+    sdk.toolRunner.mockResolvedValue({ stop_reason: "refusal", content: [] });
+    expect((await runAssistant(supabase, "x")).say).toBe("Δεν μπορώ να βοηθήσω με αυτό εδώ.");
   });
 
   it("a run that never finished gets a plain sentence, not silence", async () => {
