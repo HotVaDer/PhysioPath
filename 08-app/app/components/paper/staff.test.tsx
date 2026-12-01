@@ -10,6 +10,9 @@ vi.mock("@/app/components/paper/SignOut", () => ({
   ),
 }));
 
+// «Ρωτήστε» needs Next's router; it has its own tests (components/assistant). A marker stands in for it.
+vi.mock("@/app/components/assistant/AssistantBar", () => ({ AssistantBar: () => <section aria-label="Ρωτήστε" /> }));
+
 import { Panel, PanelTitle, PartTitle, StaffSheet } from "@/app/components/paper/StaffSheet";
 import { expectNoA11yViolations } from "@/app/test/axe";
 
@@ -27,6 +30,7 @@ describe("StaffSheet", () => {
     expect(screen.getByRole("link", { name: "Νέα συνεδρία" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Αίθουσα" })).not.toHaveAttribute("aria-current");
     expect(screen.getByText("Βήμα 1 από 2")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Ρωτήστε" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "2 ερωτήσεις για εσάς" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Αποσύνδεση" })).toBeInTheDocument();
     // No paperwork left: no page numbers or Roman-numeral parts.
@@ -53,5 +57,6 @@ describe("StaffSheet", () => {
     );
     expect(screen.queryByRole("link", { name: "Νέα συνεδρία" })).toBeNull();
     expect(screen.getByText(/Άννα/)).toHaveTextContent("Άννα · Βοηθός");
+    expect(screen.queryByRole("region", { name: "Ρωτήστε" })).toBeNull(); // «Ρωτήστε» reads the diary: physios only
   });
 });

@@ -8,6 +8,7 @@ import type { Route } from "next";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 
+import { AssistantBar } from "@/app/components/assistant/AssistantBar";
 import { DemoCoach } from "@/app/components/demo/DemoCoach";
 import { DemoStrip } from "@/app/components/demo/DemoStrip";
 import { TourNotes } from "@/app/components/demo/TourNotes";
@@ -96,6 +97,8 @@ export function StaffSheet({ children, profile, current, step, width = "narrow" 
           </div>
         </div>
       </header>
+      {/* «Ρωτήστε»: owners and physios only (assistants don't read the diary; the route refuses them too). */}
+      {profile.role !== "assistant" && <AssistantBar />}
 
       <div className="flex-1 px-3 pb-12 pt-4 sm:px-4 sm:pt-6">
         <main

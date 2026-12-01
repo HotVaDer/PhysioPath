@@ -7,6 +7,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/app/lib/demo/actions", () => ({ leaveDemo: vi.fn(), refillDemo: vi.fn() }));
 vi.mock("@/app/lib/onboarding/actions", () => ({ signOut: vi.fn() }));
 vi.mock("@/app/lib/board/actions", () => ({ finishCard: vi.fn(), seeCall: vi.fn() }));
+// «Ρωτήστε» needs Next's router; it has its own tests (components/assistant).
+vi.mock("@/app/components/assistant/AssistantBar", () => ({ AssistantBar: () => null }));
 
 import { DemoStrip } from "@/app/components/demo/DemoStrip";
 import { DemoGuide } from "@/app/components/demo/DemoGuide";

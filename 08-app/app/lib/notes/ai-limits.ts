@@ -7,6 +7,9 @@ const MESSAGES: Record<string, string> = {
   // A demo clinic («Δοκιμάστε το»): 5 recordings and 5 programs for the whole demo (20261124120000).
   "demo limit":
     "Η δοκιμή έφτασε το όριό της (5 ηχογραφήσεις και 5 προγράμματα). Για να συνεχίσετε, πατήστε «Θέλω τη δική μου κλινική» πάνω. (The demo has reached its limit of 5 recordings and 5 programs: press “I want my own clinic” at the top.)",
+  // «Ρωτήστε» in a demo clinic: its own count (20261201120000_ai_assistant.sql).
+  "demo assistant limit":
+    "Η δοκιμή έφτασε το όριο ερωτήσεων στο «Ρωτήστε». Για να συνεχίσετε, πατήστε «Θέλω τη δική μου κλινική» πάνω. (The demo has used all its assistant requests.)",
 };
 
 // The status and Greek message for a refusal, or null for any other error (then a plain 500,

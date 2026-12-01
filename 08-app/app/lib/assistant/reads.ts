@@ -1,0 +1,85 @@
+// The assistant's read-only lookups, on top of the loaders the pages already use, with the physio's own
+// login: the read policies keep every row to the clinic open now. Nothing here writes.
+import "server-only";
+
+import { loadBoard } from "@/app/lib/board/board";
+import { loadPatientProgress, loadPatients } from "@/app/lib/home/load";
+import { diaryDays, painByDay, summarise, type PatientSummary } from "@/app/lib/home/progress";
+import { loadTemplates, type Template } from "@/app/lib/templates/load";
+import type { Supabase } from "@/app/lib/supabase/server";
+import { MAX_CARDS, type SessionCard } from "@/app/lib/assistant/reply";
+
+// «Μαρία», «μαρια», «ΜΑΡΙΑ» → the same; final ς = σ.
+export const fold = (text: string) =>
+  text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/ς/g, "σ").trim();
+
+// Greek names change ending with case: «τον Γιώργο», «του Γιώργου», «ο Γιώργος». A word matches when the
+// label has a word starting with its stem (the word without its last two letters, at least three kept).
+const stem = (word: string) => word.slice(0, Math.max(3, word.length - 2));
+export function nameMatches(label: string, query: string): boolean {
+  const words = fold(label).split(/[\s.,-]+/).filter(Boolean);
+  const wanted = fold(query).split(/[\s.,-]+/).filter(Boolean);
+  if (!wanted.length) return false;
+  return wanted.every((w) => words.some((word) => (w.length < 4 ? word.startsWith(w) : word.startsWith(stem(w)))));
+}
+
+export async function findPatients(supabase: Supabase, query: string): Promise<PatientSummary[]> {
+  const { patients } = await loadPatients(supabase);
+  return patients.filter((p) => nameMatches(p.label, query)).slice(0, MAX_CARDS);
+}
+
+// QUIET_DAYS: a patient with a programme who ticked nothing for this many days is listed as quiet.
+export const QUIET_DAYS = 5;
+
+// Who needs a look: pain 7+ not yet seen («Το είδα»), then patients with a programme who went quiet.
+export async function needingAttention(supabase: Supabase): Promise<{ pain: PatientSummary[]; quiet: PatientSummary[] }> {
+  const { today, patients } = await loadPatients(supabase);
+  const pain = patients.filter((p) => p.unseenPain > 0);
+  const quietSince = new Date(`${today}T12:00:00Z`);
+  quietSince.setUTCDate(quietSince.getUTCDate() - QUIET_DAYS);
+  const cutoff = quietSince.toISOString().slice(0, 10);
+  const quiet = patients.filter((p) => p.unseenPain === 0 && p.program && (p.lastDay === null || p.lastDay <= cutoff));
+  return { pain: pain.slice(0, MAX_CARDS), quiet: quiet.slice(0, MAX_CARDS) };
+}
+
+export type ProgressDay = { day: string; done: number; total: number; pain: number | null };
+
+// One patient's last `days` days: the summary plus, per day, exercises done of total and the pain said.
+// null: no such patient in the clinic open now.
+export async function patientProgress(
+  supabase: Supabase,
+  patientId: string,
+  days: number,
+): Promise<{ summary: PatientSummary; days: ProgressDay[] } | null> {
+  const progress = await loadPatientProgress(supabase, patientId, days);
+  if (!progress) return null;
+  const { today, patient, programs, rows } = progress;
+  const [summary] = summarise([{ id: patient.id, label: patient.label }], programs, rows, today);
+  const diary = diaryDays(programs, rows, today, days);
+  const pains = new Map(painByDay(rows, diary.map((d) => d.day)).map((p) => [p.day, p.pain]));
+  return { summary, days: diary.map((d) => ({ day: d.day, done: d.done, total: d.total, pain: pains.get(d.day) ?? null })) };
+}
+
+// Who is in the room now (open session cards of the board).
+export async function todayBoard(supabase: Supabase): Promise<SessionCard[]> {
+  const { cards } = await loadBoard(supabase);
+  const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
+  return cards.map((card) => ({
+    kind: "session",
+    id: card.id,
+    programId: card.programId,
+    label: card.label,
+    title: card.title,
+    done: sum(card.setsDone),
+    total: sum(card.setsTarget),
+  }));
+}
+
+// The clinic's templates whose name or area has the words asked for (all of them with no words).
+// Only by name or area the physio said: never chosen from symptoms (CLAUDE.md).
+export async function findTemplates(supabase: Supabase, query?: string): Promise<Template[]> {
+  const templates = await loadTemplates(supabase);
+  const wanted = query?.trim();
+  if (!wanted) return templates;
+  return templates.filter((t) => nameMatches(`${t.name} ${t.area ?? ""}`, wanted));
+}

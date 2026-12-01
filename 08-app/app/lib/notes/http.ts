@@ -28,7 +28,8 @@ export async function requirePhysioApi(): Promise<{ supabase: Supabase; profile:
 // Counts one paid AI call in the database (public.use_ai, migration 20261119120000_ai_limits.sql)
 // before the AI is called. Over a limit → 429 with a Greek message, and the AI is never called.
 // The database does the counting, so a script calling our routes can't get around it.
-export async function countAiCall(supabase: Supabase, kind: "generate" | "transcribe"): Promise<void> {
+// "assistant": one request to «Ρωτήστε» (app/api/assistant), with its own limits (20261201120000_ai_assistant.sql).
+export async function countAiCall(supabase: Supabase, kind: "generate" | "transcribe" | "assistant"): Promise<void> {
   const { error } = await supabase.rpc("use_ai", { p_kind: kind });
   if (!error) return;
   const refusal = aiRefusal(error.message);
