@@ -1,18 +1,11 @@
-// Which Claude writes what (2026-12-01): Opus for anything a patient follows at home, Sonnet where the program
-// doesn't change and the physio checks the result first. Changing this needs a comparison on the test notes.
+// Which Claude writes what: Opus for every note and program until Sonnet has been compared on the test notes
+// for «Ίδιο πρόγραμμα» and «Αλλαγή με φωνή» (planned 2026-12-01, kept on Opus for the 3 Dec demo).
 import { describe, expect, it } from "vitest";
 
 import { MODELS } from "@/app/lib/notes/generate";
 
 describe("MODELS", () => {
-  it("keeps Opus for new programs and dictated templates", () => {
-    expect(MODELS.program).toBe("claude-opus-5-5");
-    expect(MODELS.template).toBe("claude-opus-5-5");
-    expect(MODELS.templates).toBe("claude-opus-5-5");
-  });
-
-  it("uses Sonnet for the GeSY note alone and for a template's voice edit", () => {
-    expect(MODELS.note).toBe("claude-sonnet-5-5");
-    expect(MODELS.edit_template).toBe("claude-sonnet-5-5");
+  it("uses Opus for every mode until the comparison is done", () => {
+    expect(Object.values(MODELS).every((model) => model === "claude-opus-5-5")).toBe(true);
   });
 });

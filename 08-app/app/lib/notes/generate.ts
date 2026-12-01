@@ -28,19 +28,16 @@ export function userMessage(transcript: string, template?: TemplateInput): strin
   return template ? `<template>\n${JSON.stringify({ name: template.name, program: template.program })}\n</template>\n${said}` : said;
 }
 
-// Which Claude writes what (decided 2026-12-01), by how costly a mistake is:
-// - Opus for anything a patient follows at home (a new program, one from a template) and for «Πείτε τα
-//   πρότυπά σας» (once or twice per clinic, so saving here isn't worth worse templates).
-// - Sonnet, half the price, where the program doesn't change and the physio checks the result before it is
-//   kept: «Ίδιο πρόγραμμα» (the GeSY note only) and «Αλλαγή με φωνή» (one template's changes).
-//   Before this reaches the live app: run the test notes through both models and compare (switch back here
-//   if Sonnet changes anything in meaning).
+// Which Claude writes what. Opus for everything that writes a note or a program, as tested and live.
+// Planned (2026-12-01): Sonnet, half the price, for «Ίδιο πρόγραμμα» (the GeSY note only) and «Αλλαγή με φωνή»,
+// where the program doesn't change and the physio checks the result first. Kept on Opus for the 3 Dec demo;
+// switch those two after the test notes have been compared on both models (models.test.ts says which).
 export const MODELS: Record<GenerateMode, string> = {
   program: "claude-opus-5-5",
   template: "claude-opus-5-5",
   templates: "claude-opus-5-5",
-  note: "claude-sonnet-5-5",
-  edit_template: "claude-sonnet-5-5",
+  note: "claude-opus-5-5",
+  edit_template: "claude-opus-5-5",
 };
 
 // The message is shown to the physio, so it is in Greek. Details go to the server log.
