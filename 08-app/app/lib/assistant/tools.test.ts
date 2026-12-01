@@ -108,6 +108,7 @@ describe("assistant tools", () => {
     const names = assistantTools(database([]).supabase, new Collector(), "c1").map((t) => t.name);
     expect(names.filter((n) => !n.startsWith("propose_"))).toEqual([
       "find_patients", "patients_needing_attention", "patient_progress", "today_board", "find_templates", "open_page", "ask_which_patient",
+      "start_session", // opens «Νέα συνεδρία» filled in; saves nothing
     ]);
   });
 });
@@ -157,5 +158,37 @@ describe("proposals (stage 2)", () => {
     const { tool, out } = tools();
     expect((await json(tool("propose_archive_template").run({ template_id: B }))).error).toBeTruthy();
     expect(out.reply("").proposals).toEqual([]);
+  });
+});
+
+describe("start_session (stage 3)", () => {
+  const json = async (p: Promise<unknown>) => JSON.parse((await p) as string);
+
+  it("opens the session for a patient of the clinic, with the template they named", async () => {
+    const { tool, out } = tools();
+    reads.progress = { summary: patient(A, "Μαρία Κ."), days: [] };
+    reads.template = { id: B, name: "Γόνατο", area: "Γόνατο" };
+    expect((await json(tool("start_session").run({ patient_id: A, template_id: B }))).opened).toBe("new session");
+    expect(out.reply("").navigate).toBe(`/notes/start?patient=${A}&template=${B}`);
+    expect(out.reply("").proposals).toEqual([]); // nothing to confirm: nothing is saved
+  });
+
+  it("«Ίδιο πρόγραμμα» only for a patient with a programme, and never with a template", async () => {
+    const { tool, out } = tools();
+    reads.progress = { summary: patient(A, "Μαρία Κ."), days: [] }; // program: null
+    expect((await json(tool("start_session").run({ patient_id: A, same_programme: true }))).error).toMatch(/no programme/);
+    expect((await json(tool("start_session").run({ patient_id: A, same_programme: true, template_id: B }))).error).toMatch(/no template/);
+    reads.progress = { summary: { ...patient(A, "Μαρία Κ."), program: { id: B, title: "Γόνατο" } }, days: [] };
+    await tool("start_session").run({ patient_id: A, same_programme: true });
+    expect(out.reply("").navigate).toBe(`/notes/start?patient=${A}&same=1`);
+  });
+
+  it("a new patient by short name; never both a patient and a new name; unknown ids open nothing", async () => {
+    const { tool, out } = tools();
+    expect((await json(tool("start_session").run({ patient_id: A, new_patient_name: "Νίκος" }))).error).toBeTruthy();
+    expect((await json(tool("start_session").run({ patient_id: A }))).error).toMatch(/No such patient/);
+    expect(out.reply("").navigate).toBeNull();
+    await tool("start_session").run({ new_patient_name: "Νίκος Τ." });
+    expect(out.reply("").navigate).toBe("/notes/start?label=%CE%9D%CE%AF%CE%BA%CE%BF%CF%82+%CE%A4.");
   });
 });

@@ -162,6 +162,43 @@ export function assistantTools(supabase: Supabase, out: Collector, clinicId: str
       },
     }),
 
+    // ---------- stage 3: start a session ----------
+
+    betaZodTool({
+      name: "start_session",
+      description:
+        "Open «Νέα συνεδρία» (record a session note) with the patient, and if the physio said so, a template or «same programme», " +
+        "already filled in. Nothing is saved: the physio records, checks and approves as always. Use a patient_id from find_patients; " +
+        "new_patient_name only when the physio clearly says it is a new patient. A template only if the physio named it (find_templates). " +
+        "same_programme: the patient keeps their current programme and only today's note is recorded (never with a template).",
+      inputSchema: z.object({
+        patient_id: z.uuid().optional(),
+        new_patient_name: z.string().trim().min(1).max(60).optional().describe("Short name or code only, no surname"),
+        template_id: z.uuid().optional(),
+        template_with_changes: z.boolean().optional().describe("true if the physio will say changes to the template"),
+        same_programme: z.boolean().optional(),
+      }),
+      run: async ({ patient_id, new_patient_name, template_id, template_with_changes, same_programme }) => {
+        if (!patient_id === !new_patient_name) return json({ error: "Give either patient_id or new_patient_name." });
+        if (same_programme && template_id) return json({ error: "«Same programme» takes no template: ask the physio which they want." });
+        let label = new_patient_name;
+        if (patient_id) {
+          const progress = await patientProgress(supabase, patient_id, 7);
+          if (!progress) return json({ error: "No such patient in this clinic." });
+          if (same_programme && !progress.summary.program) return json({ error: "This patient has no programme yet, so there is no «same programme»." });
+          label = progress.summary.label;
+        }
+        let templateName: string | null = null;
+        if (template_id) {
+          const template = await findTemplate(supabase, template_id);
+          if (!template) return json({ error: "No such template in this clinic." });
+          templateName = template.name;
+        }
+        out.startSession({ patientId: patient_id, label: new_patient_name, templateId: template_id, changes: template_with_changes, same: same_programme });
+        return json({ opened: "new session", patient: label, template: templateName, same_programme: Boolean(same_programme) });
+      },
+    }),
+
     // ---------- stage 2: changes, only proposed ----------
 
     betaZodTool({

@@ -6,7 +6,7 @@
 //
 // Skipped in `npm test` (it costs money and needs the key). Run on purpose:
 //   ASSISTANT_GOLDEN=1 npx vitest run app/lib/assistant/golden
-// It reads ANTHROPIC_API_KEY from .env.local. 22 requests to Haiku, effort low (a few cents in all).
+// It reads ANTHROPIC_API_KEY from .env.local. 26 requests to Haiku, effort low (a few cents in all).
 // All patients are fictional (CLAUDE.md).
 import { existsSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
@@ -137,6 +137,15 @@ const CASES: [string, (got: Got) => void][] = [
     expect(g.proposals).toMatchObject([{ kind: "new_link", programId: id(13) }])],
   ["Μετονόμασε το πρότυπο του ώμου σε «Ώμος, αρχικό στάδιο»", (g) =>
     expect(g.proposals).toMatchObject([{ kind: "rename_template", templateId: T.shoulder, name: "Ώμος, αρχικό στάδιο", area: "Ώμος" }])],
+  // Stage 3: a session started by voice opens the recording, filled in; nothing is saved.
+  ["Νέα συνεδρία για τη Μαρία Κ. με το πρότυπο του γονάτου", (g) =>
+    expect(g.navigate).toBe(`/notes/start?patient=${P.mariaK}&template=${T.knee}`)],
+  ["Θέλω να γράψω τη σημείωση του Γιώργου, ίδιο πρόγραμμα", (g) => expect(g.navigate).toBe(`/notes/start?patient=${P.giorgos}&same=1`)],
+  ["Ηχογράφηση για την Ελένη", (g) => expect(g.navigate).toBe(`/notes/start?patient=${P.eleni}`)],
+  ["Νέα συνεδρία για τη Μαρία", (g) => {
+    expect(g.navigate).toBeNull(); // two «Μαρία»: ask first
+    expect(g.choices).toHaveLength(2);
+  }],
   ["Αρχειοθέτησε το πρότυπο για τη μέση", (g) => expect(g.proposals).toMatchObject([{ kind: "archive_template", templateId: T.back }])],
 ];
 

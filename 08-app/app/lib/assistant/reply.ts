@@ -87,6 +87,19 @@ export class Collector {
     return this.navigate;
   }
 
+  // «Νέα συνεδρία» with what the physio said already filled in (app/notes/start). Saves nothing: the physio
+  // still records, checks and approves.
+  startSession(start: { patientId?: string; label?: string; templateId?: string; changes?: boolean; same?: boolean }): string {
+    const q = new URLSearchParams();
+    if (start.patientId) q.set("patient", start.patientId);
+    else if (start.label) q.set("label", start.label);
+    if (start.templateId && !start.same) q.set("template", start.templateId);
+    if (start.changes && start.templateId && !start.same) q.set("changes", "1");
+    if (start.same) q.set("same", "1");
+    this.navigate = `/notes/start?${q}`;
+    return this.navigate;
+  }
+
   reply(say: string): AssistantReply {
     return {
       say: say.trim(),
