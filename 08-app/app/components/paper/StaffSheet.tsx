@@ -41,9 +41,10 @@ type Props = {
   current?: StaffTab; // which link in the top bar is this page
   step?: { n: number; of: number }; // «Βήμα 1 από 2» (the voice note)
   width?: "narrow" | "wide";
+  assistantBar?: boolean; // false: the page shows «Ρωτήστε» itself, large (the home page for physios)
 };
 
-export function StaffSheet({ children, profile, current, step, width = "narrow" }: Props) {
+export function StaffSheet({ children, profile, current, step, width = "narrow", assistantBar = true }: Props) {
   const links = LINKS.filter((link) => !link.physioOnly || profile.role !== "assistant");
   return (
     // The desk with the faint «Φ» marks, as on welcome, sign-up and sign-in (globals.css .desk-pattern).
@@ -98,7 +99,7 @@ export function StaffSheet({ children, profile, current, step, width = "narrow" 
         </div>
       </header>
       {/* «Ρωτήστε»: owners and physios only (assistants don't read the diary; the route refuses them too). */}
-      {profile.role !== "assistant" && <AssistantBar />}
+      {profile.role !== "assistant" && assistantBar && <AssistantBar />}
 
       <div className="flex-1 px-3 pb-12 pt-4 sm:px-4 sm:pt-6">
         <main

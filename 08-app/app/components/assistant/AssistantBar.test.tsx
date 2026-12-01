@@ -15,7 +15,7 @@ vi.mock("@/app/lib/board/actions", () => ({ finishCard: vi.fn() }));
 vi.mock("@/app/lib/programs/actions", () => ({ newProgramLink: vi.fn() }));
 vi.mock("@/app/lib/templates/actions", () => ({ archiveTemplate: vi.fn(), updateTemplate: vi.fn() }));
 
-import { AssistantBar, STORAGE_KEY, SUGGESTIONS } from "@/app/components/assistant/AssistantBar";
+import { AssistantBar, HOME_SUGGESTIONS, STORAGE_KEY, SUGGESTIONS, TILE_QUESTIONS } from "@/app/components/assistant/AssistantBar";
 import type { AskResponse } from "@/app/lib/assistant/api";
 import { ApiError } from "@/app/lib/notes/api";
 import { expectNoA11yViolations } from "@/app/test/axe";
@@ -131,5 +131,28 @@ describe("AssistantBar", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Όχι" }));
     expect(screen.queryByRole("region", { name: /Το είδα/ })).toBeNull();
     expect(seeHomePain).not.toHaveBeenCalled();
+  });
+});
+
+describe("AssistantBar on the home page (stage 4)", () => {
+  it("asks what to do, shows today's numbers as tiles, and a tile asks its question", async () => {
+    askAssistant.mockResolvedValue(reply({ say: "Δύο ασθενείς.", cards: [maria(A, "Μαρία Κ.", 8)] }));
+    const { container } = render(<AssistantBar home={{ room: 3, pain: 2, quiet: 0 }} />);
+    expect(screen.getByRole("heading", { name: "Τι θέλετε να κάνετε;" })).toBeInTheDocument();
+    const today = screen.getByRole("list", { name: "Σήμερα" });
+    expect(today).toHaveTextContent("3στην αίθουσα τώρα");
+    await expectNoA11yViolations(container);
+
+    await userEvent.click(within(today).getByRole("button", { name: /2\s*με πόνο στο σπίτι/ }));
+    expect(askAssistant).toHaveBeenCalledWith(TILE_QUESTIONS.pain, []);
+    expect(await screen.findByRole("link", { name: /Μαρία Κ\./ })).toBeInTheDocument();
+    // the examples stay, even with an answer open
+    for (const example of HOME_SUGGESTIONS) expect(screen.getByRole("button", { name: example })).toBeInTheDocument();
+  });
+
+  it("the slim bar keeps its own examples", () => {
+    render(<AssistantBar />);
+    expect(screen.queryByRole("list", { name: "Σήμερα" })).toBeNull();
+    expect(screen.getByRole("button", { name: SUGGESTIONS[0] })).toBeInTheDocument();
   });
 });

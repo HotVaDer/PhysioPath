@@ -7,7 +7,9 @@ import type { Route } from "next";
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { AssistantBar } from "@/app/components/assistant/AssistantBar";
 import { AutoRefresh } from "@/app/components/paper/AutoRefresh";
+import { attentionCounts } from "@/app/lib/assistant/reads";
 import { DemoGuide } from "@/app/components/demo/DemoGuide";
 import { PaperLink, QuietSubmit } from "@/app/components/paper/Buttons";
 import { RoomBoard } from "@/app/components/board/RoomBoard";
@@ -87,6 +89,9 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const { supabase, profile } = await requireMember(demo === "1" ? "/try?lost=1" : "/welcome");
   const isOwner = profile.role === "owner";
   const isPhysio = profile.role !== "assistant";
+  // «Ρωτήστε» as the top of home (stage 4): owners and physios. Not in a demo clinic: its guided tour is
+  // built around the board (the slim bar is still on every page there).
+  const assistantHome = isPhysio && !profile.demo;
   const [{ data: clinic }, board, { count: invited }, myInvites, painAlerts] = await Promise.all([
     supabase.from("clinics").select("name, rooms_checked_at, team_checked_at").eq("id", profile.clinic_id).maybeSingle(),
     loadBoard(supabase),
@@ -98,6 +103,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
     // a second «pain» bar confused visitors (the demo patients' home diary is on «Ασθενείς»).
     isPhysio && !profile.demo ? countPainAlerts(supabase) : Promise.resolve(0),
   ]);
+  const quiet = assistantHome ? (await attentionCounts(supabase)).quiet : 0;
   // The demo's guided tour: a patient's phone screen for step 2, and whether the visitor approved a program
   // of their own yet (the demo starts with 4).
   const tour = profile.demo ? await loadTour(supabase) : null;
@@ -139,7 +145,8 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
           καρτέλα. Τώρα είναι ανοιχτή η «{clinic?.name}». Για την άλλη, πατήστε «Αλλαγή» πάνω, δίπλα στο όνομα της κλινικής.
         </p>
       )}
-      {painAlerts > 0 && (
+      {/* With «Ρωτήστε» on top, its pink tile says this. */}
+      {painAlerts > 0 && !assistantHome && (
         <p role="status" className="bg-tab-pink px-4 py-3">
           <span className="font-semibold">
             {painAlerts === 1 ? "1 ασθενής ανέφερε δυνατό πόνο στο σπίτι." : `${painAlerts} ασθενείς ανέφεραν δυνατό πόνο στο σπίτι.`}
@@ -183,9 +190,10 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   );
 
   return (
-    <StaffSheet profile={profile} current="board" width="wide">
+    <StaffSheet profile={profile} current="board" width="wide" assistantBar={!assistantHome}>
       <TabName name={BOARD_TAB} />
       <AutoRefresh />
+      {assistantHome && <AssistantBar home={{ room: board.cards.length, pain: painAlerts, quiet }} />}
       {board.rooms.length === 0 ? (
         <div className="flex flex-col gap-6">
           <div className="flex flex-wrap items-end gap-x-6 gap-y-3">

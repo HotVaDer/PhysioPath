@@ -5,6 +5,8 @@
 // patient, and sometimes it opens a page by itself. A change is never made here by the AI: it shows as a
 // yellow card (ConfirmCard) and only the physio's «Ναι» runs it.
 // The conversation is kept in this browser tab (sessionStorage), so it is still there after a page opens.
+// Stage 4, `home`: the same assistant as the top of the home page for physios and owners: a large box, today's
+// numbers as tiles (each asks its question), and examples always shown. The board stays under it.
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -22,6 +24,16 @@ import { useRecorder } from "@/app/lib/notes/useRecorder";
 export const STORAGE_KEY = "physiopath:assistant:v1";
 
 export const SUGGESTIONS = ["Ποιοι χρειάζονται προσοχή;", "Ποιοι είναι στην αίθουσα τώρα;", "Δείξε μου τα πρότυπα"];
+// On the home page the tiles ask the first two; these show what else it does.
+export const HOME_SUGGESTIONS = ["Δείξε μου τα πρότυπα", "Νέα συνεδρία", "Άνοιξε τους ασθενείς"];
+
+// Today's numbers for the home page (counted by the page under the physio's login).
+export type Today = { room: number; pain: number; quiet: number };
+export const TILE_QUESTIONS = {
+  room: "Ποιοι είναι στην αίθουσα τώρα;",
+  pain: "Ποιοι έχουν πόνο στο σπίτι;",
+  quiet: "Ποιοι δεν κάνουν τις ασκήσεις τους;",
+} as const;
 
 type Saved = { turns: Turn[]; asked: string | null; reply: AskResponse | null };
 const EMPTY: Saved = { turns: [], asked: null, reply: null };
@@ -40,7 +52,7 @@ function load(): Saved {
 const small =
   "inline-flex min-h-[52px] cursor-pointer items-center gap-2 px-4 text-[17px] font-bold disabled:cursor-wait disabled:opacity-70";
 
-export function AssistantBar() {
+export function AssistantBar({ home }: { home?: Today } = {}) {
   const router = useRouter();
   const inputId = useId();
   const [text, setText] = useState("");
@@ -108,9 +120,21 @@ export function AssistantBar() {
   }
 
   const { reply, asked } = saved;
+  const big = Boolean(home);
+  const suggestions = big ? HOME_SUGGESTIONS : SUGGESTIONS;
   return (
-    <section aria-label="Ρωτήστε" className="border-b-2 border-hairline bg-sheet">
-      <div className="mx-auto flex max-w-[1360px] flex-col gap-3 px-4 py-3 sm:px-6">
+    <section aria-label="Ρωτήστε" className={big ? "flex flex-col gap-1 pb-6" : "border-b-2 border-hairline bg-sheet"}>
+      <div className={cx("flex flex-col gap-3", big ? "" : "mx-auto max-w-[1360px] px-4 py-3 sm:px-6")}>
+        {home && (
+          <div className="flex flex-col gap-1">
+            <h2 className="font-display text-[30px] leading-tight sm:text-[34px]">Τι θέλετε να κάνετε;</h2>
+            <p className="text-muted">
+              Γράψτε ή πατήστε «Μιλήστε», π.χ. «Νέα συνεδρία για τη Μαρία με το πρότυπο γόνατος» ή «Είδα τον πόνο του Γιώργου».
+              Κάθε αλλαγή περιμένει το δικό σας «Ναι».
+            </p>
+          </div>
+        )}
+        {home && <TodayTiles today={home} onAsk={(q) => void ask(q)} disabled={busy !== null || recording} />}
         <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
           <label htmlFor={inputId} className="sr-only">
             Ρωτήστε την εφαρμογή
@@ -126,7 +150,7 @@ export function AssistantBar() {
             autoComplete="off"
             maxLength={1000}
             disabled={recording}
-            className={cx(fieldBox(), "min-w-0 flex-1 basis-[240px]")}
+            className={cx(fieldBox(), "min-w-0 flex-1 basis-[240px]", big && "min-h-16 text-2xl")}
           />
           <button
             type="button"
@@ -142,9 +166,9 @@ export function AssistantBar() {
           </button>
         </form>
 
-        {(focused || (!reply && !text)) && !busy && !recording && (
+        {(big || focused || (!reply && !text)) && !busy && !recording && (
           <ul aria-label="Παραδείγματα" className="flex flex-wrap gap-2">
-            {SUGGESTIONS.map((suggestion) => (
+            {suggestions.map((suggestion) => (
               <li key={suggestion}>
                 {/* onMouseDown: keep the click from blurring the box first, which would hide these buttons */}
                 <button
@@ -200,6 +224,35 @@ export function AssistantBar() {
         )}
       </div>
     </section>
+  );
+}
+
+// Today's numbers: each tile asks the assistant its question (the answer shows the patients as cards).
+function TodayTiles({ today, onAsk, disabled }: { today: Today; onAsk: (question: string) => void; disabled: boolean }) {
+  const tiles = [
+    { key: "room", n: today.room, text: "στην αίθουσα τώρα", tint: "bg-white" },
+    { key: "pain", n: today.pain, text: "με πόνο στο σπίτι, να τον δείτε", tint: today.pain > 0 ? "bg-tab-pink" : "bg-white" },
+    { key: "quiet", n: today.quiet, text: "χωρίς ασκήσεις 5+ μέρες", tint: today.quiet > 0 ? "bg-tab-yellow" : "bg-white" },
+  ] as const;
+  return (
+    <ul aria-label="Σήμερα" className="grid gap-2 sm:grid-cols-3">
+      {tiles.map((tile) => (
+        <li key={tile.key}>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => onAsk(TILE_QUESTIONS[tile.key])}
+            className={cx(
+              "flex min-h-[72px] w-full cursor-pointer items-center gap-3 rounded-md border-2 border-hairline px-4 py-2.5 text-left text-ink hover:border-action disabled:cursor-wait",
+              tile.tint,
+            )}
+          >
+            <span className="font-display text-[34px] leading-none">{tile.n}</span>
+            <span className="text-[17px]">{tile.text}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

@@ -59,4 +59,13 @@ describe("StaffSheet", () => {
     expect(screen.getByText(/Άννα/)).toHaveTextContent("Άννα · Βοηθός");
     expect(screen.queryByRole("region", { name: "Ρωτήστε" })).toBeNull(); // «Ρωτήστε» reads the diary: physios only
   });
+
+  it("leaves out the slim «Ρωτήστε» on a page that shows it large (home)", () => {
+    render(
+      <StaffSheet profile={{ role: "physio", full_name: "Μαρία" }} current="board" assistantBar={false}>
+        <p>…</p>
+      </StaffSheet>,
+    );
+    expect(screen.queryByRole("region", { name: "Ρωτήστε" })).toBeNull();
+  });
 });

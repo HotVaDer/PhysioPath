@@ -32,15 +32,27 @@ export async function findPatients(supabase: Supabase, query: string): Promise<P
 // QUIET_DAYS: a patient with a programme who ticked nothing for this many days is listed as quiet.
 export const QUIET_DAYS = 5;
 
-// Who needs a look: pain 7+ not yet seen («Το είδα»), then patients with a programme who went quiet.
-export async function needingAttention(supabase: Supabase): Promise<{ pain: PatientSummary[]; quiet: PatientSummary[] }> {
-  const { today, patients } = await loadPatients(supabase);
+function attention(today: string, patients: PatientSummary[]) {
   const pain = patients.filter((p) => p.unseenPain > 0);
   const quietSince = new Date(`${today}T12:00:00Z`);
   quietSince.setUTCDate(quietSince.getUTCDate() - QUIET_DAYS);
   const cutoff = quietSince.toISOString().slice(0, 10);
   const quiet = patients.filter((p) => p.unseenPain === 0 && p.program && (p.lastDay === null || p.lastDay <= cutoff));
+  return { pain, quiet };
+}
+
+// Who needs a look: pain 7+ not yet seen («Το είδα»), then patients with a programme who went quiet.
+export async function needingAttention(supabase: Supabase): Promise<{ pain: PatientSummary[]; quiet: PatientSummary[] }> {
+  const { today, patients } = await loadPatients(supabase);
+  const { pain, quiet } = attention(today, patients);
   return { pain: pain.slice(0, MAX_CARDS), quiet: quiet.slice(0, MAX_CARDS) };
+}
+
+// The same, only how many (the home page's tiles).
+export async function attentionCounts(supabase: Supabase): Promise<{ pain: number; quiet: number }> {
+  const { today, patients } = await loadPatients(supabase);
+  const { pain, quiet } = attention(today, patients);
+  return { pain: pain.length, quiet: quiet.length };
 }
 
 export type ProgressDay = { day: string; done: number; total: number; pain: number | null };
