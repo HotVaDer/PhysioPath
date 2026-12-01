@@ -55,8 +55,8 @@ describe("conversation", () => {
 describe("runAssistant", () => {
   it("returns Claude's sentence, from Haiku with low effort and a cap on rounds", async () => {
     sdk.toolRunner.mockResolvedValue({ stop_reason: "end_turn", content: [text("Βρήκα"), text("δύο.")] });
-    const reply = await runAssistant(supabase, "Ποιοι έχουν πόνο;");
-    expect(reply).toMatchObject({ say: "Βρήκα δύο.", cards: [], choices: [], navigate: null });
+    const reply = await runAssistant(supabase, "c1", "Ποιοι έχουν πόνο;");
+    expect(reply).toMatchObject({ say: "Βρήκα δύο.", cards: [], choices: [], proposals: [], navigate: null });
     const params = sdk.toolRunner.mock.calls[0][0];
     expect(params.model).toBe("claude-haiku-5-5");
     expect(params.output_config.effort).toBe("low");
@@ -66,18 +66,18 @@ describe("runAssistant", () => {
 
   it("a refusal gets a plain sentence", async () => {
     sdk.toolRunner.mockResolvedValue({ stop_reason: "refusal", content: [] });
-    expect((await runAssistant(supabase, "x")).say).toBe("Δεν μπορώ να βοηθήσω με αυτό εδώ.");
+    expect((await runAssistant(supabase, "c1", "x")).say).toBe("Δεν μπορώ να βοηθήσω με αυτό εδώ.");
   });
 
   it("a run that never finished gets a plain sentence, not silence", async () => {
     sdk.toolRunner.mockResolvedValue({ stop_reason: "tool_use", content: [] });
-    expect((await runAssistant(supabase, "x")).say).toMatch(/Δεν τα κατάφερα/);
+    expect((await runAssistant(supabase, "c1", "x")).say).toMatch(/Δεν τα κατάφερα/);
   });
 
   it("no key, or an empty message: a Greek error, Claude isn't called", async () => {
-    await expect(runAssistant(supabase, "   ")).rejects.toBeInstanceOf(AssistantError);
+    await expect(runAssistant(supabase, "c1", "   ")).rejects.toBeInstanceOf(AssistantError);
     vi.stubEnv("ANTHROPIC_API_KEY", "");
-    await expect(runAssistant(supabase, "x")).rejects.toThrow(/λείπει το κλειδί/);
+    await expect(runAssistant(supabase, "c1", "x")).rejects.toThrow(/λείπει το κλειδί/);
     expect(sdk.toolRunner).not.toHaveBeenCalled();
   });
 });

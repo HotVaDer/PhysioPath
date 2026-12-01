@@ -2,13 +2,15 @@
 // «Ρωτήστε»: one line under the top bar of every staff page (physios and owners) where the physio types or
 // says what they want («Ποιοι έχουν πόνο;», «Δείξε μου τη Μαρία»). The answer opens under it: one or two
 // sentences, the cards the tools found (each a link to its page), buttons when it needs to know which
-// patient, and sometimes it opens a page by itself. Stage 1 only finds and shows; nothing is changed here.
+// patient, and sometimes it opens a page by itself. A change is never made here by the AI: it shows as a
+// yellow card (ConfirmCard) and only the physio's «Ναι» runs it.
 // The conversation is kept in this browser tab (sessionStorage), so it is still there after a page opens.
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, type FormEvent } from "react";
 
+import { ConfirmCard } from "@/app/components/assistant/ConfirmCard";
 import { fieldBox } from "@/app/components/paper/LineField";
 import { FormAlert } from "@/app/components/paper/Notes";
 import { askAssistant, type AskResponse, type Turn } from "@/app/lib/assistant/api";
@@ -27,7 +29,9 @@ const EMPTY: Saved = { turns: [], asked: null, reply: null };
 function load(): Saved {
   try {
     const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? "null");
-    return saved && Array.isArray(saved.turns) ? saved : EMPTY;
+    if (!saved || !Array.isArray(saved.turns)) return EMPTY;
+    // An answer saved before stage 2 has no proposals.
+    return saved.reply ? { ...saved, reply: { ...saved.reply, proposals: saved.reply.proposals ?? [] } } : saved;
   } catch {
     return EMPTY;
   }
@@ -44,6 +48,7 @@ export function AssistantBar() {
   const [busy, setBusy] = useState<"asking" | "hearing" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
+  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => setSaved(load()), []);
   function keep(next: Saved) {
@@ -61,6 +66,7 @@ export function AssistantBar() {
     if (!clean || busy) return;
     setBusy("asking");
     setError(null);
+    setStatus(null);
     try {
       const reply = await askAssistant(clean, saved.turns);
       const turns: Turn[] = [...saved.turns, { role: "user" as const, text: clean }, { role: "assistant" as const, text: reply.say }].slice(-12);
@@ -88,6 +94,13 @@ export function AssistantBar() {
     }
   });
   const recording = recorder.state === "recording";
+
+  // A card answered («Ναι» or «Όχι»): it goes, from the screen and from what is kept for the next page.
+  function answered(index: number) {
+    const current = load();
+    if (!current.reply) return;
+    keep({ ...current, reply: { ...current.reply, proposals: current.reply.proposals.filter((_, i) => i !== index) } });
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -147,19 +160,32 @@ export function AssistantBar() {
           </ul>
         )}
 
-        <FormAlert>{error ?? recorder.error}</FormAlert>
+        <FormAlert>{error ?? recorder.error ?? (status && !status.ok ? status.text : null)}</FormAlert>
+        {status?.ok && (
+          <p role="status" className="bg-note-green px-4 py-3 font-semibold">
+            {status.text}
+          </p>
+        )}
 
         {reply && (
           <div className="flex flex-col gap-3 rounded-md border-2 border-hairline bg-white px-4 py-3.5 sm:px-5">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <p className="text-muted">«{asked}»</p>
-              <button type="button" onClick={() => keep(EMPTY)} className="min-h-11 cursor-pointer text-base text-action underline underline-offset-[3px] hover:text-ink">
+              <button type="button" onClick={() => (keep(EMPTY), setStatus(null))} className="min-h-11 cursor-pointer text-base text-action underline underline-offset-[3px] hover:text-ink">
                 Κλείσιμο
               </button>
             </div>
             <p aria-live="polite" className="text-[19px]">
               {reply.say}
             </p>
+            {reply.proposals.map((proposal, index) => (
+              <ConfirmCard
+                key={`${proposal.kind}:${index}:${JSON.stringify(proposal)}`}
+                proposal={proposal}
+                onDone={() => answered(index)}
+                onStatus={setStatus}
+              />
+            ))}
             {reply.choices.length > 0 && <Choices choices={reply.choices} onPick={(c) => void ask(c.send, c.label)} disabled={busy !== null} />}
             {reply.cards.length > 0 && (
               <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">

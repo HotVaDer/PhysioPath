@@ -1,16 +1,27 @@
 // The tools the assistant may use, for one request. Each tool reads (reads.ts) with the physio's login,
 // puts what the physio should see into the Collector (cards, buttons, the page to open), and tells the AI
 // only the little it needs to answer: names, ids and numbers, never a note or a diary comment.
-// Stage 1: nothing here writes. Ids from the AI are checked as uuids and against the database before use.
+// Nothing here writes. The propose_* tools (stage 2) only put a change on a card for the physio's «Ναι»,
+// after checking it against the database (the patient really has unseen pain, the card is really open…).
+// Ids from the AI are checked as uuids and against the database before use.
 import "server-only";
 
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import * as z from "zod";
 
-import { findPatients, findTemplates, needingAttention, patientProgress, todayBoard } from "@/app/lib/assistant/reads";
-import { MAX_CHOICES, PAGE_KEYS, type Collector, type PageKey, type PatientCard } from "@/app/lib/assistant/reply";
+import {
+  findPatients,
+  findTemplate,
+  findTemplates,
+  needingAttention,
+  patientProgress,
+  programWithPatient,
+  todayBoard,
+} from "@/app/lib/assistant/reads";
+import { MAX_CHOICES, PAGE_KEYS, type Collector, type PageKey, type PatientCard, type Proposal } from "@/app/lib/assistant/reply";
 import type { PatientSummary } from "@/app/lib/home/progress";
 import type { Supabase } from "@/app/lib/supabase/server";
+import { TEMPLATE_AREA_MAX, TEMPLATE_NAME_MAX } from "@/app/lib/templates/load";
 
 // What the AI reads about a patient.
 const forAi = (p: PatientSummary) => ({
@@ -42,7 +53,13 @@ async function exists(supabase: Supabase, page: PageKey, id: string): Promise<bo
   return Boolean(data);
 }
 
-export function assistantTools(supabase: Supabase, out: Collector) {
+const WAITING = json({ proposed: true, next: "A card asks the physio to confirm. Nothing has changed yet." });
+const proposed = (out: Collector, proposal: Proposal) =>
+  out.propose(proposal) ? WAITING : json({ error: "Too many changes at once: ask the physio to confirm these first." });
+
+// clinicId: the clinic open now (from the login), sent with each change so the action refuses it if the
+// physio has opened another clinic before pressing «Ναι».
+export function assistantTools(supabase: Supabase, out: Collector, clinicId: string) {
   // Patients seen in this request, so choice buttons show the database's names, not the AI's.
   const seen = new Map<string, PatientSummary>();
   const remember = (patients: PatientSummary[]) => patients.forEach((p) => seen.set(p.id, p));
@@ -101,7 +118,7 @@ export function assistantTools(supabase: Supabase, out: Collector) {
       run: async () => {
         const sessions = await todayBoard(supabase);
         out.addCards(sessions);
-        return json({ sessions: sessions.map(({ label, title, done, total }) => ({ name: label, programme: title, sets_done: done, sets_total: total })) });
+        return json({ sessions: sessions.map(({ id, label, title, done, total }) => ({ session_id: id, name: label, programme: title, sets_done: done, sets_total: total })) });
       },
     }),
 
@@ -142,6 +159,79 @@ export function assistantTools(supabase: Supabase, out: Collector) {
         if (known.length < 2) return json({ error: "Use ids from find_patients first." });
         out.addChoices(known.map((p) => ({ label: p.label, send: `Εννοώ τον/την «${p.label}» (${p.id}).` })));
         return json({ shown: known.length });
+      },
+    }),
+
+    // ---------- stage 2: changes, only proposed ----------
+
+    betaZodTool({
+      name: "propose_mark_pain_seen",
+      description:
+        "Propose marking a patient's home pain reports (7+) as seen («Το είδα»), so the pink tag leaves the lists. " +
+        "Only for a patient whose pain_reports_not_seen is above 0. The physio confirms on a card.",
+      inputSchema: z.object({ patient_id: z.uuid() }),
+      run: async ({ patient_id }) => {
+        const progress = await patientProgress(supabase, patient_id, 7);
+        if (!progress) return json({ error: "No such patient in this clinic." });
+        if (progress.summary.unseenPain === 0) return json({ error: "This patient has no pain report waiting to be seen." });
+        return proposed(out, { kind: "see_pain", clinicId, patientId: patient_id, label: progress.summary.label });
+      },
+    }),
+
+    betaZodTool({
+      name: "propose_finish_session",
+      description:
+        "Propose closing a patient's open card on today's room board («Τέλος»): their phone then shows the home programme. " +
+        "Use a session_id from today_board. The physio confirms on a card.",
+      inputSchema: z.object({ session_id: z.uuid() }),
+      run: async ({ session_id }) => {
+        const session = (await todayBoard(supabase)).find((s) => s.id === session_id);
+        if (!session) return json({ error: "No such open card in the room today." });
+        return proposed(out, { kind: "finish_session", sessionId: session.id, label: session.label });
+      },
+    }),
+
+    betaZodTool({
+      name: "propose_new_program_link",
+      description:
+        "Propose a new link and QR code for a patient's home programme («Νέος σύνδεσμος»), e.g. when the old one went to the wrong " +
+        "person. The old link stops working at once. Use a programme_id from find_patients. The physio confirms on a card.",
+      inputSchema: z.object({ programme_id: z.uuid() }),
+      run: async ({ programme_id }) => {
+        const program = await programWithPatient(supabase, programme_id);
+        if (!program) return json({ error: "No such programme in this clinic." });
+        return proposed(out, { kind: "new_link", clinicId, programId: program.id, label: program.label, title: program.title });
+      },
+    }),
+
+    betaZodTool({
+      name: "propose_rename_template",
+      description:
+        "Propose a new name (and, if the physio said one, a new body area) for one of the clinic's templates. " +
+        "Use a template id from find_templates. The physio confirms on a card.",
+      inputSchema: z.object({
+        template_id: z.uuid(),
+        new_name: z.string().trim().min(1).max(TEMPLATE_NAME_MAX),
+        new_area: z.string().trim().max(TEMPLATE_AREA_MAX).optional().describe("Only if the physio said a new area"),
+      }),
+      run: async ({ template_id, new_name, new_area }) => {
+        const template = await findTemplate(supabase, template_id);
+        if (!template) return json({ error: "No such template in this clinic." });
+        const area = new_area === undefined ? template.area : new_area || null;
+        return proposed(out, { kind: "rename_template", clinicId, templateId: template.id, oldName: template.name, name: new_name, area });
+      },
+    }),
+
+    betaZodTool({
+      name: "propose_archive_template",
+      description:
+        "Propose archiving one of the clinic's templates (it leaves the library; programmes made from it stay as they are). " +
+        "Use a template id from find_templates. The physio confirms on a card.",
+      inputSchema: z.object({ template_id: z.uuid() }),
+      run: async ({ template_id }) => {
+        const template = await findTemplate(supabase, template_id);
+        if (!template) return json({ error: "No such template in this clinic." });
+        return proposed(out, { kind: "archive_template", clinicId, templateId: template.id, name: template.name });
       },
     }),
   ];

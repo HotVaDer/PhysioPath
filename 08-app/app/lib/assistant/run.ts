@@ -43,7 +43,13 @@ const NOTHING = "Δεν τα κατάφερα αυτή τη φορά. Πείτε
 
 let client: Anthropic | undefined;
 
-export async function runAssistant(supabase: Supabase, message: string, history: Turn[] = []): Promise<AssistantReply & { seconds: number }> {
+// clinicId: the clinic open now, from the login (never from the browser), put on every proposed change.
+export async function runAssistant(
+  supabase: Supabase,
+  clinicId: string,
+  message: string,
+  history: Turn[] = [],
+): Promise<AssistantReply & { seconds: number }> {
   if (!message.trim()) throw new AssistantError("Γράψτε ή πείτε τι θέλετε πρώτα.");
   if (!process.env.ANTHROPIC_API_KEY) {
     console.error("assistant: ANTHROPIC_API_KEY is not set");
@@ -61,7 +67,7 @@ export async function runAssistant(supabase: Supabase, message: string, history:
       output_config: { effort: "low" },
       // No server-side fallback: Haiku doesn't have one. A refusal ends with a plain sentence (below).
       system: ASSISTANT_PROMPT,
-      tools: assistantTools(supabase, out),
+      tools: assistantTools(supabase, out, clinicId),
       messages: conversation(history, message),
       max_iterations: MAX_ROUNDS,
     });

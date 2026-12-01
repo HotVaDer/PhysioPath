@@ -23,7 +23,7 @@ const post = (body: unknown) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  runAssistant.mockResolvedValue({ say: "ok", cards: [], choices: [], navigate: null, seconds: 1 });
+  runAssistant.mockResolvedValue({ say: "ok", cards: [], choices: [], proposals: [], navigate: null, seconds: 1 });
 });
 
 describe("POST /api/assistant", () => {
@@ -32,7 +32,7 @@ describe("POST /api/assistant", () => {
     const response = await post({ message: "Δείξε τη", history });
     expect(response.status).toBe(200);
     expect(countAiCall).toHaveBeenCalledWith(expect.anything(), "assistant");
-    expect(runAssistant).toHaveBeenCalledWith(expect.anything(), "Δείξε τη", history);
+    expect(runAssistant).toHaveBeenCalledWith(expect.anything(), "c1", "Δείξε τη", history); // the clinic from the login
   });
 
   it("an empty or too long message is refused before counting", async () => {
@@ -43,6 +43,6 @@ describe("POST /api/assistant", () => {
 
   it("a broken history is dropped, not refused", async () => {
     await post({ message: "x", history: "nonsense" });
-    expect(runAssistant).toHaveBeenCalledWith(expect.anything(), "x", []);
+    expect(runAssistant).toHaveBeenCalledWith(expect.anything(), "c1", "x", []);
   });
 });

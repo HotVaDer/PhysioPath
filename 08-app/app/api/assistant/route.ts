@@ -1,6 +1,7 @@
 // POST /api/assistant: { message, history } → «Ρωτήστε»'s answer: one or two sentences, cards, choice
 // buttons and maybe a page to open (lib/assistant/reply.ts). Owner or physio only, one counted AI call
-// ("assistant", its own limits in use_ai). Stage 1 only reads: nothing is saved or changed here.
+// ("assistant", its own limits in use_ai). Nothing is saved or changed here: a change is only proposed, and
+// the physio's «Ναι» on its card runs the page's own server action.
 import * as z from "zod";
 
 import { AssistantError, MAX_TEXT, MAX_TURNS, runAssistant } from "@/app/lib/assistant/run";
@@ -19,7 +20,7 @@ const Body = z.object({
 
 export async function POST(request: Request) {
   return respond(async () => {
-    const { supabase } = await requirePhysioApi();
+    const { supabase, profile } = await requirePhysioApi();
     if (!request.headers.get("content-type")?.startsWith("application/json")) throw new HttpError(415, "Λάθος αίτημα.");
     let data: unknown;
     try {
@@ -31,6 +32,6 @@ export async function POST(request: Request) {
     const body = Body.safeParse(data);
     if (!body.success) throw new HttpError(400, body.error.issues[0]?.message ?? "Λάθος αίτημα.");
     await countAiCall(supabase, "assistant"); // only a valid request is counted
-    return runAssistant(supabase, body.data.message, body.data.history);
+    return runAssistant(supabase, profile.clinic_id!, body.data.message, body.data.history);
   }, [AssistantError]);
 }

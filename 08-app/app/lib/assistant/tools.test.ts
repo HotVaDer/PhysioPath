@@ -4,13 +4,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PatientSummary } from "@/app/lib/home/progress";
 
-const reads = vi.hoisted(() => ({ found: [] as PatientSummary[] }));
+const reads = vi.hoisted(() => ({
+  found: [] as PatientSummary[],
+  progress: null as null | { summary: PatientSummary; days: [] },
+  board: [] as { kind: "session"; id: string; programId: string; label: string; title: string; done: number; total: number }[],
+  template: null as null | { id: string; name: string; area: string | null },
+  program: null as null | { id: string; label: string; title: string },
+}));
 vi.mock("@/app/lib/assistant/reads", () => ({
   findPatients: async () => reads.found,
   needingAttention: async () => ({ pain: [], quiet: [] }),
-  patientProgress: async () => null,
-  todayBoard: async () => [],
+  patientProgress: async () => reads.progress,
+  todayBoard: async () => reads.board,
   findTemplates: async () => [],
+  findTemplate: async () => reads.template,
+  programWithPatient: async () => reads.program,
 }));
 
 const { assistantTools } = await import("@/app/lib/assistant/tools");
@@ -43,7 +51,7 @@ function database(rows: string[]) {
 function tools(rows: string[] = []) {
   const out = new Collector();
   const db = database(rows);
-  const list = assistantTools(db.supabase, out);
+  const list = assistantTools(db.supabase, out, "c1");
   // Each tool takes its own input; the tests pass what that tool expects.
   const tool = (name: string) => list.find((t) => t.name === name) as unknown as { run: (input: unknown) => Promise<unknown> };
   return { out, tool, db };
@@ -51,6 +59,10 @@ function tools(rows: string[] = []) {
 
 beforeEach(() => {
   reads.found = [];
+  reads.progress = null;
+  reads.board = [];
+  reads.template = null;
+  reads.program = null;
 });
 
 describe("assistant tools", () => {
@@ -92,8 +104,58 @@ describe("assistant tools", () => {
     expect(out.reply("").navigate).toBe("/patients");
   });
 
-  it("has no tool that writes (stage 1)", () => {
-    const names = assistantTools(database([]).supabase, new Collector()).map((t) => t.name);
-    expect(names).toEqual(["find_patients", "patients_needing_attention", "patient_progress", "today_board", "find_templates", "open_page", "ask_which_patient"]);
+  it("no tool writes: changes are only proposed", () => {
+    const names = assistantTools(database([]).supabase, new Collector(), "c1").map((t) => t.name);
+    expect(names.filter((n) => !n.startsWith("propose_"))).toEqual([
+      "find_patients", "patients_needing_attention", "patient_progress", "today_board", "find_templates", "open_page", "ask_which_patient",
+    ]);
+  });
+});
+
+describe("proposals (stage 2)", () => {
+  const json = async (p: Promise<unknown>) => JSON.parse((await p) as string);
+
+  it("«Το είδα» only for a patient of the clinic who really has unseen pain", async () => {
+    const { tool, out } = tools();
+    expect((await json(tool("propose_mark_pain_seen").run({ patient_id: A }))).error).toMatch(/No such patient/);
+    reads.progress = { summary: { ...patient(A, "Μαρία Κ."), unseenPain: 0 }, days: [] };
+    expect((await json(tool("propose_mark_pain_seen").run({ patient_id: A }))).error).toMatch(/no pain report/);
+    expect(out.reply("").proposals).toEqual([]);
+
+    reads.progress = { summary: { ...patient(A, "Μαρία Κ."), unseenPain: 2 }, days: [] };
+    expect((await json(tool("propose_mark_pain_seen").run({ patient_id: A }))).proposed).toBe(true);
+    // the clinic comes from the login, the name from the database
+    expect(out.reply("").proposals).toEqual([{ kind: "see_pain", clinicId: "c1", patientId: A, label: "Μαρία Κ." }]);
+  });
+
+  it("«Τέλος» only for a card open in the room today", async () => {
+    const { tool, out } = tools();
+    expect((await json(tool("propose_finish_session").run({ session_id: B }))).error).toBeTruthy();
+    reads.board = [{ kind: "session", id: B, programId: A, label: "Γιώργος Π.", title: "Ώμος", done: 2, total: 6 }];
+    await tool("propose_finish_session").run({ session_id: B });
+    expect(out.reply("").proposals).toEqual([{ kind: "finish_session", sessionId: B, label: "Γιώργος Π." }]);
+  });
+
+  it("a new link names the patient and programme from the database", async () => {
+    const { tool, out } = tools();
+    reads.program = { id: A, label: "Ελένη Σ.", title: "Γόνατο" };
+    await tool("propose_new_program_link").run({ programme_id: A });
+    expect(out.reply("").proposals).toEqual([{ kind: "new_link", clinicId: "c1", programId: A, label: "Ελένη Σ.", title: "Γόνατο" }]);
+  });
+
+  it("renaming keeps the area unless a new one was said; asking again replaces the card", async () => {
+    const { tool, out } = tools();
+    reads.template = { id: B, name: "Γόνατο", area: "Γόνατο" };
+    await tool("propose_rename_template").run({ template_id: B, new_name: "Γόνατο ACL" });
+    await tool("propose_rename_template").run({ template_id: B, new_name: "Γόνατο μετά ACL" });
+    expect(out.reply("").proposals).toEqual([
+      { kind: "rename_template", clinicId: "c1", templateId: B, oldName: "Γόνατο", name: "Γόνατο μετά ACL", area: "Γόνατο" },
+    ]);
+  });
+
+  it("archiving a template that isn't the clinic's proposes nothing", async () => {
+    const { tool, out } = tools();
+    expect((await json(tool("propose_archive_template").run({ template_id: B }))).error).toBeTruthy();
+    expect(out.reply("").proposals).toEqual([]);
   });
 });

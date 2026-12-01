@@ -5,7 +5,8 @@ import "server-only";
 import { loadBoard } from "@/app/lib/board/board";
 import { loadPatientProgress, loadPatients } from "@/app/lib/home/load";
 import { diaryDays, painByDay, summarise, type PatientSummary } from "@/app/lib/home/progress";
-import { loadTemplates, type Template } from "@/app/lib/templates/load";
+import { readProgram } from "@/app/lib/notes/schema";
+import { loadTemplate, loadTemplates, type Template } from "@/app/lib/templates/load";
 import type { Supabase } from "@/app/lib/supabase/server";
 import { MAX_CARDS, type SessionCard } from "@/app/lib/assistant/reply";
 
@@ -74,6 +75,23 @@ export async function todayBoard(supabase: Supabase): Promise<SessionCard[]> {
     total: sum(card.setsTarget),
   }));
 }
+
+// One approved program of the clinic with its patient's name, for «Νέος σύνδεσμος». null: not this clinic's.
+export async function programWithPatient(supabase: Supabase, programId: string): Promise<{ id: string; label: string; title: string } | null> {
+  const { data: program } = await supabase.from("programs").select("id, patient_id, program").eq("id", programId).maybeSingle();
+  if (!program) return null;
+  const { data: patient } = program.patient_id
+    ? await supabase.from("patients").select("label").eq("id", program.patient_id as string).maybeSingle()
+    : { data: null };
+  const content = readProgram(program.program);
+  return {
+    id: program.id as string,
+    label: (patient?.label as string | undefined) ?? content?.patient_first_name ?? "Ασθενής",
+    title: content?.title?.trim() || "Πρόγραμμα για το σπίτι",
+  };
+}
+
+export const findTemplate = (supabase: Supabase, id: string) => loadTemplate(supabase, id);
 
 // The clinic's templates whose name or area has the words asked for (all of them with no words).
 // Only by name or area the physio said: never chosen from symptoms (CLAUDE.md).
