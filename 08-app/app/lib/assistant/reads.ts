@@ -16,12 +16,46 @@ export const fold = (text: string) =>
 
 // Greek names change ending with case: «τον Γιώργο», «του Γιώργου», «ο Γιώργος». A word matches when the
 // label has a word starting with its stem (the word without its last two letters, at least three kept).
+// Spoken requests also come back from speech-to-text with a letter wrong («Αντρέα» for «Ανδρέας»): a word of
+// 5+ letters still matches with one letter different, added or missing.
 const stem = (word: string) => word.slice(0, Math.max(3, word.length - 2));
+
+// Edit distance, stopping early above 1: is `a` at most one change away from `b`?
+function nearly(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let changes = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++;
+      j++;
+      continue;
+    }
+    if (++changes > 1) return false;
+    if (a.length > b.length) i++;
+    else if (b.length > a.length) j++;
+    else {
+      i++;
+      j++;
+    }
+  }
+  return changes + (a.length - i) + (b.length - j) <= 1;
+}
+
+function wordMatches(word: string, w: string): boolean {
+  if (w.length < 4) return word.startsWith(w);
+  if (word.startsWith(stem(w))) return true;
+  // One letter off: against the start of the label's word of the same length (cases change the ending).
+  const s = stem(w);
+  return s.length >= 4 && [s.length - 1, s.length, s.length + 1].some((n) => n >= 4 && nearly(s, word.slice(0, n)));
+}
+
 export function nameMatches(label: string, query: string): boolean {
   const words = fold(label).split(/[\s.,-]+/).filter(Boolean);
   const wanted = fold(query).split(/[\s.,-]+/).filter(Boolean);
   if (!wanted.length) return false;
-  return wanted.every((w) => words.some((word) => (w.length < 4 ? word.startsWith(w) : word.startsWith(stem(w)))));
+  return wanted.every((w) => words.some((word) => wordMatches(word, w)));
 }
 
 export async function findPatients(supabase: Supabase, query: string): Promise<PatientSummary[]> {

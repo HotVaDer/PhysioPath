@@ -41,6 +41,15 @@ describe("names", () => {
     expect(nameMatches("Μαρία", "")).toBe(false);
   });
 
+  it("forgives one wrong letter in a longer name (speech-to-text), but not a different name", () => {
+    expect(nameMatches("Ανδρέας Μ.", "Αντρέα")).toBe(true);
+    expect(nameMatches("Γιώργος Π.", "Γιόργο")).toBe(true);
+    expect(nameMatches("Κωνσταντίνος", "Κωσταντίνο")).toBe(true); // a letter missing
+    expect(nameMatches("Γιώργος Π.", "Γιάννη")).toBe(false);
+    expect(nameMatches("Ειρήνη", "Ελένη")).toBe(false);
+    expect(nameMatches("Ανδρέας", "Αντώνη")).toBe(false);
+  });
+
   it("findPatients returns only the matches", async () => {
     loaded.patients = [patient("Μαρία Κ."), patient("Μαρία Λ."), patient("Ελένη Σ.")];
     expect((await findPatients(supabase, "Μαρία")).map((p) => p.label)).toEqual(["Μαρία Κ.", "Μαρία Λ."]);

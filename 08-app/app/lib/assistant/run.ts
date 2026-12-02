@@ -10,10 +10,9 @@ import { Collector, type AssistantReply } from "@/app/lib/assistant/reply";
 import { assistantTools } from "@/app/lib/assistant/tools";
 import type { Supabase } from "@/app/lib/supabase/server";
 
-// Haiku (decided 2026-12-01): finding and opening things is a simple job, the cards come from the database
-// (not from the AI), and the physio is waiting; about 40× cheaper than Opus and faster. Effort low.
-// If the golden requests (golden.test.ts) start failing, try "claude-sonnet-5-5" here.
-export const MODEL = "claude-haiku-5-5";
+// Sonnet (2026-12-02): with Haiku, spoken requests that came back from speech-to-text a little wrong were
+// misunderstood too often. Still a simple job (find, show, open, propose), so effort low; about 2 cents a request.
+export const MODEL = "claude-sonnet-5-5";
 // Each round is one call to Claude: e.g. find a patient → read their diary → open their page → answer.
 export const MAX_ROUNDS = 6;
 export const MAX_TURNS = 6; // earlier messages sent along, so «και τη Μαρία;» makes sense
@@ -65,7 +64,9 @@ export async function runAssistant(
       model: MODEL,
       max_tokens: 4000,
       output_config: { effort: "low" },
-      // No server-side fallback: Haiku doesn't have one. A refusal ends with a plain sentence (below).
+      // If a safety classifier declines, retry server-side on Anthropic's recommended model.
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
       system: ASSISTANT_PROMPT,
       tools: assistantTools(supabase, out, clinicId),
       messages: conversation(history, message),

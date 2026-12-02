@@ -10,13 +10,14 @@ const MODEL = process.env.OPENAI_SPEECH_MODEL || "gpt-transcribe";
 
 // Tells the model what it will hear: Cypriot words and the English terms physios mix in.
 // It only steers spelling; it can't add words that weren't said.
-const HINT =
+// «Ρωτήστε» sends its own hint instead (lib/assistant/speech-hint.ts): short commands and the clinic's names.
+export const NOTE_HINT =
   "Σημειώσεις φυσιοθεραπευτή στην κυπριακή διάλεκτο. Λέξεις: όι (όχι), δκυο (δύο), τζιαι (και), εν (είναι), " +
   "που (από), κάμνει, εκάμαμε, πρηστεί, μεν (μην), σέριν (χέρι), κελλέν (κεφάλι). " +
   "Θεραπεία: μάλαξη, κινητοποίηση, διατάσεις, ηλεκτροθεραπεία, dry needling. Ασκήσεις: external rotation, wall slides, stretch, squats, lunges, " +
   "bridge, plank, pendulum, straight leg raises.";
 
-export async function transcribeOpenAI(audio: Buffer) {
+export async function transcribeOpenAI(audio: Buffer, hint: string = NOTE_HINT) {
   const key = process.env.OPENAI_API_KEY;
   if (!key) {
     console.error("transcribe: OPENAI_API_KEY is not set");
@@ -27,7 +28,7 @@ export async function transcribeOpenAI(audio: Buffer) {
   form.append("file", new Blob([new Uint8Array(audio)]), `note.${audioExtension(audio)}`);
   form.append("model", MODEL);
   form.append("language", "el");
-  form.append("prompt", HINT);
+  form.append("prompt", hint);
 
   const started = performance.now();
   const res = await fetch("https://api.openai.com/v1/audio/transcriptions", {

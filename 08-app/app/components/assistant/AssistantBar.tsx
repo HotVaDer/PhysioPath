@@ -96,7 +96,7 @@ export function AssistantBar({ home }: { home?: Today } = {}) {
     setBusy("hearing");
     setError(null);
     try {
-      const { text: heard } = await transcribeAudio(audio);
+      const { text: heard } = await transcribeAudio(audio, "assistant");
       setBusy(null);
       if (heard.trim()) await ask(heard);
       else setError("Δεν ακούστηκε τίποτα. Δοκιμάστε ξανά πιο κοντά στο μικρόφωνο.");

@@ -44,9 +44,10 @@ export async function call<T>(path: string, init: RequestInit): Promise<T> {
 }
 
 // The server checks the main type only: "audio/webm;codecs=opus" → "audio/webm".
-export function transcribeAudio(audio: Blob): Promise<TranscribeResponse> {
+// purpose "assistant": a short request to «Ρωτήστε» (the server uses a hint with the clinic's names).
+export function transcribeAudio(audio: Blob, purpose?: "assistant"): Promise<TranscribeResponse> {
   const type = (audio.type || "application/octet-stream").split(";")[0];
-  return call("/api/transcribe", { method: "POST", headers: { "Content-Type": type }, body: audio });
+  return call(purpose ? `/api/transcribe?for=${purpose}` : "/api/transcribe", { method: "POST", headers: { "Content-Type": type }, body: audio });
 }
 
 // templateId: start from this template of the clinic («Πρότυπα»); the server reads it itself.

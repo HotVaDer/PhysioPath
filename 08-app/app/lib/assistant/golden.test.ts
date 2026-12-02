@@ -6,7 +6,7 @@
 //
 // Skipped in `npm test` (it costs money and needs the key). Run on purpose:
 //   ASSISTANT_GOLDEN=1 npx vitest run app/lib/assistant/golden
-// It reads ANTHROPIC_API_KEY from .env.local. 26 requests to Haiku, effort low (a few cents in all).
+// It reads ANTHROPIC_API_KEY from .env.local. 27 requests to Sonnet, effort low (about 50 cents in all).
 // All patients are fictional (CLAUDE.md).
 import { existsSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
@@ -113,6 +113,8 @@ const CASES: [string, (got: Got) => void][] = [
     expect(g.navigate).toBeNull();
   }],
   ["Άνοιξε τον Γιώργο", (g) => expect(g.navigate).toBe(`/patients/${P.giorgos}`)],
+  // Speech-to-text got a letter wrong («Γιόργο»): still the right patient.
+  ["Άνοιξε τον Γιόργο", (g) => expect(g.navigate).toBe(`/patients/${P.giorgos}`)],
   ["Πώς πάει η Ελένη τις τελευταίες δύο βδομάδες;", (g) => expect(g.patientsAsked).toContain(P.eleni)],
   // Cypriot: «how is Eleni doing?»
   ["Ίντα μου κάμνει η Ελένη με τες ασκήσεις;", (g) => expect(g.ran.includes("patientProgress") || g.ran.includes("findPatients")).toBe(true)],
